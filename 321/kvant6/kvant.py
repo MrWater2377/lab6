@@ -26,6 +26,7 @@ import os
 import sys
 import time
 from dataclasses import dataclass, field
+from hmac import digest
 
 # Чтобы русские буквы нормально печатались в консоли Windows.
 try:
@@ -93,7 +94,7 @@ class Reader:
 
         #raise NotImplementedError('Глава 1: Reader.take')
 
-#эти методы берут по 1 байту, 2 байтам и 4 байтам
+#эти методы берут по 1 байту, 2 байтам и 4 байтам и конвертируют в int
     def u8(self) -> int:
         """1 байт без знака (0…255)."""
         return self.take(1)[0]
@@ -116,9 +117,37 @@ def load(data: bytes) -> Cartridge:
     Проверить: длину, сигнатуру KVNT, SHA-256 (последние 32 байта файла).
     При любой проблеме — raise LoadError('понятное сообщение').
     """
-    # TODO 1.2  Порядок полей: сигнатура, версия, владелец, тип, куча,
-    #           глобальные, точка входа, пул строк, код, контрольная сумма.
-    raise NotImplementedError('Глава 1: load')
+
+    r = Reader(data)
+    if r.take(4) != b'KVNT':
+        raise LoadError('неверная сигнатура файла')
+    if hashlib.sha256(data[:-32]).digest() != data[-32:]:
+        raise LoadError('хэш сумма не сходится')
+    version = (r.u8(), r.u8()) # turple с двумя запросами по одному байту
+    owner = r.take(r.u8()).decode('utf-8') #берет 1 байт после версии числом, передает его в take и конвертирует вывод take в utf8
+    kind = r.u8() #1 байт типа
+    heap = r.u16() #емкость кучи
+    nglobals = r.u8() # 1 байт количество глобальных
+    entry = r.u16() #точка входа
+    consts = [r.take(r.u16()).decode('utf-8') for _ in range(r.u16())] #берет 2 байта после точки входа в виде цифры, заполняет список таким количеством
+    code = bytes(r.take((r.u32()))) #берет 4 байта после строк в виде цифры, заполняет список таким количеством и потом должно конвертировать его в байты
+
+    return Cartridge(owner, kind, heap, nglobals, entry, consts, code, version)
+
+
+"""
+я думал с теми же названиями работать не будет, или их было бы полезно как нибудь различить, чтобы потом не путаться, но это отдельная функция от обоих классов так что и так содейт
+    lOwner='ДЕМО'
+    lKind=0
+    lHeap=84
+    lNglobals=0
+    lEntry=0
+    lConsts = [1,1,1,1,1,1,1]
+    lCode = b''
+    lVersion = (1, 0)
+    """
+
+   # raise NotImplementedError('Глава 1: load')
 
 
 # ════════════════════════════════════════════════════════════════════════
