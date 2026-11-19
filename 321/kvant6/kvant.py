@@ -177,7 +177,7 @@ OPCODES = {
 OPERAND_SIZE = {'i': 4, 'b': 1, 'w': 2, 'a': 2}
 
 
-def decode(code: bytes, pc: int):
+def decode(code: bytes, addr: int):
     """Расшифровать одну команду по адресу pc.
 
     Вернуть кортеж (мнемоника, [операнды], адрес_следующей_команды)
@@ -191,18 +191,18 @@ def decode(code: bytes, pc: int):
 
 
     # передается код в виде строки байтов и число pc, это порядковый номер команды
-    if code[pc] not in OPCODES: #если команды по номеру pc нету среди списка команд, возвращаем None
+    if code[addr] not in OPCODES: #если команды по номеру addr нету среди списка команд, возвращаем None
         return None
-    name, form = OPCODES[code[pc]] #берем имя команды и форму, форма это типа i,b,w,a
-    p = pc + 1 #команда это один байт всегда операнды после
+    name, form = OPCODES[code[addr]] #берем имя команды и форму, форма это типа i,b,w,a
+    addr_next = addr + 1 #команда это один байт всегда операнды после
     args = []
     for t in form: #t будет буквами из формы по очереди
         size = OPERAND_SIZE[t]
-        chunk = code[p:p + size]
+        chunk = code[addr_next:addr_next + size]
         args.append(int.from_bytes(chunk, 'big',signed=(t == 'i'))) #написано было знак есть у i, знак это signed (unsigned читаются как я ожидаю, signed читаются подругому)
         #у unsigned диапазон от 0 до 4294 967 295, у signed половина отрицательная, самый левый бит это знак 0 +, 1 -, инвертируем все 0 и 1, прибавляем 1, вспоминаем про знак, так оно считается человеком
-        p += size #порядковый номер двигается вперед, в итоге он доползает до следующей команды
-    return name, args, p #имя, список аргументов, порядковый номер следующей команды
+        addr_next += size #порядковый номер/адрес двигается вперед, в итоге он доползает до следующей команды
+    return name, args, addr_next #имя операнда/команды, список аргументов, порядковый номер/адрес следующей команды
 
 
 def disassemble(cart: Cartridge) -> str:
@@ -216,8 +216,58 @@ def disassemble(cart: Cartridge) -> str:
     Метки L_XXXX — у адресов, на которые ведут переходы/вызовы, и у точки входа.
     Неизвестный байт печатается как  ??      0x40  и разбор идёт дальше со следующего байта.
     """
-    # TODO 2.2  Сделайте два прохода: сначала соберите адреса меток, потом печатайте.
     # raise NotImplementedError('Глава 2: disassemble')
+
+
+    code = cart.code
+    addr = 0
+
+    forms = {name: form for name, form in OPCODES.values()}  # мнемоника -> форма
+    labels = {cart.entry}
+
+
+    while addr < len(code):
+        res = decode(code, addr)
+        if res is None: #обрабатываем code декодом, пока он не кончится, если вернёт none просто идем дальше
+            addr += 1
+            continue
+        name, args, next_addr = res
+        for letter, value in zip(forms[name], args):
+            if letter == 'a':
+                labels.add(value)
+        addr = next_addr
+
+
+
+    # проход 2: печать
+    lines = []
+    addr = 0
+
+
+    while addr < len(code):
+        if addr in labels:
+            lines.append(f'L_{addr:04X}:{'    ; точка входа' if addr == cart.entry else ''}')
+
+        res = decode(code, addr)
+        if res is None:
+            lines.append(f'  {addr:04X}  {"??":<8}0x{code[addr]:02X}')
+            addr+=1
+            continue
+
+        name, args, next_addr = res
+        args_text = []
+        for letter, value in zip(forms[name], args):
+            args_text.append(f'L_{value:04X}' if letter == 'a' else str(value))
+
+
+        line = f'  {addr:04X}  {name:<8}{", ".join(args_text)}'
+        if name == 'PRINTS' and args[0] < len(cart.consts):
+            line += f'    ; {cart.consts[args[0]]!r}'  # repr() строки в комментарий
+        lines.append(line)
+        addr = next_addr
+
+    return '\n'.join(lines)
+
 
 
 
