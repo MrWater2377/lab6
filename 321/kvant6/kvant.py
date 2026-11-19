@@ -188,19 +188,21 @@ def decode(code: bytes, pc: int):
     """
 
     # raise NotImplementedError('Глава 2: decode')
-    if code[pc] not in OPCODES:
+
+
+    # передается код в виде строки байтов и число pc, это порядковый номер команды
+    if code[pc] not in OPCODES: #если команды по номеру pc нету среди списка команд, возвращаем None
         return None
-    name, form = OPCODES[code[pc]]
-    p = pc + 1
+    name, form = OPCODES[code[pc]] #берем имя команды и форму, форма это типа i,b,w,a
+    p = pc + 1 #команда это один байт всегда операнды после
     args = []
-    for t in form:
+    for t in form: #t будет буквами из формы по очереди
         size = OPERAND_SIZE[t]
         chunk = code[p:p + size]
-
-
-        args.append(int.from_bytes(chunk, 'big',signed=(t == 'i')))
-        p += size
-    return name, args, p
+        args.append(int.from_bytes(chunk, 'big',signed=(t == 'i'))) #написано было знак есть у i, знак это signed (unsigned читаются как я ожидаю, signed читаются подругому)
+        #у unsigned диапазон от 0 до 4294 967 295, у signed половина отрицательная, самый левый бит это знак 0 +, 1 -, инвертируем все 0 и 1, прибавляем 1, вспоминаем про знак, так оно считается человеком
+        p += size #порядковый номер двигается вперед, в итоге он доползает до следующей команды
+    return name, args, p #имя, список аргументов, порядковый номер следующей команды
 
 
 def disassemble(cart: Cartridge) -> str:
@@ -216,10 +218,6 @@ def disassemble(cart: Cartridge) -> str:
     """
     # TODO 2.2  Сделайте два прохода: сначала соберите адреса меток, потом печатайте.
     # raise NotImplementedError('Глава 2: disassemble')
-
-
-
-
 
 
 
