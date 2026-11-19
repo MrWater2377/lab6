@@ -186,8 +186,21 @@ def decode(code: bytes, pc: int):
     decode(bytes([0x01, 0, 0, 0, 42]), 0)  ->  ('PUSH', [42], 5)
     decode(bytes([0x2B, 0, 8, 1]), 0)      ->  ('CALL', [8, 1], 4)
     """
-    # TODO 2.1  Не забудьте: i32 — со знаком (int.from_bytes(..., 'big', signed=True)).
-    raise NotImplementedError('Глава 2: decode')
+
+    # raise NotImplementedError('Глава 2: decode')
+    if code[pc] not in OPCODES:
+        return None
+    name, form = OPCODES[code[pc]]
+    p = pc + 1
+    args = []
+    for t in form:
+        size = OPERAND_SIZE[t]
+        chunk = code[p:p + size]
+
+
+        args.append(int.from_bytes(chunk, 'big',signed=(t == 'i')))
+        p += size
+    return name, args, p
 
 
 def disassemble(cart: Cartridge) -> str:
@@ -202,7 +215,16 @@ def disassemble(cart: Cartridge) -> str:
     Неизвестный байт печатается как  ??      0x40  и разбор идёт дальше со следующего байта.
     """
     # TODO 2.2  Сделайте два прохода: сначала соберите адреса меток, потом печатайте.
-    raise NotImplementedError('Глава 2: disassemble')
+    # raise NotImplementedError('Глава 2: disassemble')
+
+
+
+
+
+
+
+
+
 
 
 # ════════════════════════════════════════════════════════════════════════
