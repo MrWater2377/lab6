@@ -228,11 +228,11 @@ def disassemble(cart: Cartridge) -> str:
 
     while addr < len(code):
         res = decode(code, addr)
-        if res is None: #обрабатываем code декодом, пока он не кончится, если вернёт none просто идем дальше
+        if res is None: #обрабатываем code декодом, пока он не кончится, если вернёт none сдвигаемся вперед и идем дальше
             addr += 1
             continue
         name, args, next_addr = res
-        for letter, value in zip(forms[name], args):
+        for letter, value in zip(forms[name], args): #из за того что у call больше одного аргумента тут нужен цикл, цикл проходится по аргументам, если аргумент типа a, его значение записывается к меткам
             if letter == 'a':
                 labels.add(value)
         addr = next_addr
@@ -245,25 +245,25 @@ def disassemble(cart: Cartridge) -> str:
 
 
     while addr < len(code):
-        if addr in labels:
+        if addr in labels:# если адрес есть среди меток, отмечаем его, заодно проверяем является ли он точкой входа, если да подпишем чтобы потом ее найти
             lines.append(f'L_{addr:04X}:{'    ; точка входа' if addr == cart.entry else ''}')
 
         res = decode(code, addr)
-        if res is None:
+        if res is None: #если декоде вернул none пишем где это случилось, ?? и байты, сдвигаемся на 1 и продолжаем
             lines.append(f'  {addr:04X}  {"??":<8}0x{code[addr]:02X}')
             addr+=1
             continue
 
         name, args, next_addr = res
         args_text = []
-        for letter, value in zip(forms[name], args):
+        for letter, value in zip(forms[name], args):#это кусок аргументов, также как раньше приходится циклом проходить по аргументам, потому что у call их два, если типа a то пишем в виде байтов, если другого типа просто стринг
             args_text.append(f'L_{value:04X}' if letter == 'a' else str(value))
 
 
-        line = f'  {addr:04X}  {name:<8}{", ".join(args_text)}'
-        if name == 'PRINTS' and args[0] < len(cart.consts):
+        line = f'  {addr:04X}  {name:<8}{", ".join(args_text)}' #собираем строку из адреса, названия команды и куска с аргументами
+        if name == 'PRINTS' and args[0] < len(cart.consts): #если команда prints то надо написать коммментарий с repr
             line += f'    ; {cart.consts[args[0]]!r}'  # repr() строки в комментарий
-        lines.append(line)
+        lines.append(line) #записываем линию в список всех линий
         addr = next_addr
 
     return '\n'.join(lines)
