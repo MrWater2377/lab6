@@ -280,24 +280,21 @@ def disassemble(cart: Cartridge) -> str:
 # ════════════════════════════════════════════════════════════════════════
 
 def wrap32(x: int) -> int:
-    """Привести целое Python к 32-битному со знаком (отбросить старшие биты).
-
-    wrap32(2**31) -> -2147483648      wrap32(65536 * 65536) -> 0
-    """
-    # TODO 3.1  Подсказка: x & 0xFFFFFFFF, а потом разберитесь со знаком.
-    raise NotImplementedError('Глава 3: wrap32')
+    v = x & 0xFFFFFFFF    #переполнятель, x & 0xFFFFFFFF оставляет только последние 8 байт, последние если читать с лева на право
+    return v - 2**32 if v >= 2**31 else v
 
 
-def java_div(a: int, b: int) -> int:
-    """Частное, округлённое К НУЛЮ:  java_div(-7, 2) -> -3   (а -7 // 2 в Python = -4!)."""
-    # TODO 3.2  b == 0 -> raise VMError('деление на ноль')
-    raise NotImplementedError('Глава 3: java_div')
+
+def java_div(a: int, b: int) -> int: #джавовое деление, просто деление с переполнятелем и еще если число должно будет получиться отрицательным поделится в сторону к нулю
+    if b == 0:
+        raise VMError('деление на ноль')
+    return wrap32(abs(a) // abs(b)) if (a < 0) == (b < 0) else wrap32(0 - (abs(a) // abs(b)))
+
 
 
 def java_mod(a: int, b: int) -> int:
-    """Остаток со знаком делимого:  a - b * java_div(a, b).   java_mod(-7, 2) -> -1."""
-    # TODO 3.2
-    raise NotImplementedError('Глава 3: java_mod')
+    return wrap32(a-b*java_div(a, b))
+
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -483,19 +480,25 @@ class VM:
 
     # ── ГЛАВА 3: стек ───────────────────────────────────────────────────
     def push(self, v):
-        """Положить значение на стек. Больше STACK_LIMIT — VMError('переполнение стека')."""
-        # TODO 3.3
-        raise NotImplementedError('Глава 3: VM.push')
+        if len(self.stack) >= STACK_LIMIT: #проверка если длина стека меньше предела будет ошибка
+            raise VMError('переполнение стека')
+        else:
+            self.stack.append(v)
+
 
     def pop(self):
-        """Снять значение. Если стек не выше дна текущего кадра — VMError('стек пуст')."""
-        # TODO 3.3  Дно — self.frame.base
-        raise NotImplementedError('Глава 3: VM.pop')
+        if len(self.stack) <= self.frame.base: #если длина стека меньше или равна дну, будет ошибка
+            raise VMError('стек пуст')
+        else:
+            return self.stack.pop() #возвращает значение снятое
+
 
     def pop_int(self) -> int:
-        """Снять ЧИСЛО. Если там ссылка — VMError('ожидалось число')."""
-        # TODO 3.3
-        raise NotImplementedError('Глава 3: VM.pop_int')
+        v = self.pop()
+        if not isinstance(v,int):
+            raise VMError('ожидалось число')
+        return v
+
 
     def pop_ref(self) -> HeapObject:
         """Снять ССЫЛКУ на живой объект. Число — 'ожидалась ссылка';
@@ -505,19 +508,17 @@ class VM:
 
     # ── ГЛАВА 3: главный цикл ───────────────────────────────────────────
     def step(self):
-        """Выполнить одну команду: выборка -> расшифровка -> исполнение.
-
-        1. Взять pc; расшифровать команду decode(self.code, pc).
-           Нет такой команды (None) или для неё нет обработчика в self.handlers —
-           VMError(f'pc={pc:04X}: неизвестная команда 0x{байт:02X}').
-        2. self.steps += 1;  self.pc = адрес следующей команды
-           (переходы потом сами перепишут self.pc).
-        3. Вызвать обработчик: self.handlers[мнемоника](операнды).
-        4. Если обработчик бросил VMError(msg), перебросить
-           VMError(f'pc={pc:04X} {мнемоника}: {msg}') — чтобы было видно, где упало.
-        """
-        # TODO 3.4
-        raise NotImplementedError('Глава 3: VM.step')
+        pc = self.pc #адрес команды нынешний
+        res = decode(self.code, pc) #кортёж, в нем имя команды, операнды, адрес следующей команды или none
+        if res is None or res[0] not in self.handlers: #если none или имя команды нету среди имен команд ошибк, которая берет адрес команды и имя ее что-ли
+            raise VMError(f'pc={pc:04X}: неизвестная команда 0x{self.code[pc]:02X}')
+        name, args, next_addr = res  #распаковка кортежа по отдельным переменным
+        self.steps += 1
+        self.pc = next_addr          #нынешний адрес команды меняем
+        try:
+            self.handlers[name](args)  #это было в подсказке
+        except VMError as e:            #если не получится вызывать обработчик вернется ошибка
+            raise VMError(f'pc={pc:04X} {name}: {e}') from None
 
     # ── обработчики команд ──────────────────────────────────────────────
     # Каждый получает список операндов args (может быть пустым).
@@ -541,12 +542,123 @@ class VM:
     #   op_print, op_printc, op_assert                                  (глава 3)
     #   op_call, op_ret, op_new, op_getf, op_setf, op_len, op_meminfo, op_pix (глава 4)
     #
-    # Пример для разгона:
-    #
-    #   def op_add(self, args):
-    #       b = self.pop_int()          # вершина — второй операнд!
-    #       a = self.pop_int()
-    #       self.push(wrap32(a + b))
+#args нужно написать потому что без него в 519 строке будет ошибка, что handler берет 1 аргумент, а дается 2, из за того что некоторым
+#хэндлерам некоторым нужен второй аргумент, его надо давать при каждом вызове, в подсказке так и было
+#короче self,args у всех должно быть
+
+    def op_pop(self, args):
+        self.pop()
+
+    def op_dup(self, args):
+        v = self.pop()
+        self.push(v)
+        self.push(v)
+
+    def op_swap(self, args):
+        b = self.pop()
+        a = self.pop()
+        self.push(b)
+        self.push(a)
+
+    def op_add(self, args):
+        b = self.pop_int()
+        a = self.pop_int()
+        self.push(wrap32(a + b))
+
+    def op_sub(self, args):
+        b = self.pop_int()
+        a = self.pop_int()
+        self.push(wrap32(a - b))
+
+    def op_mul(self, args):
+        b = self.pop_int()
+        a = self.pop_int()
+        self.push(wrap32(a * b))
+
+    def op_div(self, args):
+        b = self.pop_int()
+        a = self.pop_int()
+        self.push(java_div(a, b))
+
+    def op_mod(self, args):
+        b = self.pop_int()
+        a = self.pop_int()
+        self.push(java_mod(a, b))
+
+    def op_neg(self, args):
+        b = self.pop_int()
+        self.push(wrap32(-b))
+
+    def op_eq(self, args): #какие-то правила для каких-то ссылок где-то выше?
+        b = self.pop_int()
+        a = self.pop_int()
+        self.push(wrap32(1 if a == b else 0))
+
+    def op_lt(self, args):
+        b = self.pop_int()
+        a = self.pop_int()
+        self.push(wrap32(1 if a < b else 0))
+
+    def op_gt(self, args):
+        b = self.pop_int()
+        a = self.pop_int()
+        self.push(wrap32(1 if a > b else 0))
+
+    def op_not(self, args):
+        b = self.pop_int()
+        self.push(wrap32(1 if b == 0 else 0))
+
+    def op_load(self, args):
+        i = args[0] #локальных типа всего 16, там задаются 16 нулей под каждую будущую локальную в классе frame
+        if i >= NLOCALS: #вобщем тут берется номер ячейки из аргумента команды, проверяется что такая есть, содержимое кидается в стек
+            raise VMError(f'локальная {i} вне диапазона 0…{NLOCALS - 1}')
+        self.push(self.frame.locals[i])
+
+    def op_store(self, args):
+        i = args[0]
+        if i >= NLOCALS: #вобщем тут берется номер ячейки из аргумента команды, проверяется что такая есть, в нее записывается со стека
+            raise VMError(f'локальная {i} вне диапазона 0…{NLOCALS - 1}')
+        self.frame.locals[i] = self.pop()
+
+    def op_gload(self, args):
+        i = args[0]
+        if i >= len(self.globals): #глобальных количество в картридже задается
+            raise VMError(f'нет глобальной {i}') #тут тоже берется номер ячейки из аргумента команды, проверяется что такая есть ипотом читается и кидается в стек
+        self.push(self.globals[i])
+
+    def op_gstore(self, args):
+        i = args[0]
+        if i >= len(self.globals): #тут тоже берется номер ячейки, проверяется, записывается в нее
+            raise VMError(f'нет глобальной {i}')
+        self.globals[i] = self.pop()
+
+    def op_jmp(self, args):
+        self.pc = args[0] #аргумент это адрес, двигает адрес команды нынешней на него
+
+    def op_jz(self, args):
+        v = self.pop()
+        if v == 0:
+            self.pc = args[0] #как jmp,но берет со стэка  верхушку и смотрит если это 0
+
+    def op_jnz(self, args):
+        v = self.pop()
+        if v != 0: #как jmp,но берет со стэка  верхушку и смотрит если это НЕ 0
+            self.pc = args[0]
+
+    def op_print(self, args):
+        self.write(str(self.pop_int())) #просто вызывает метод write
+
+    def op_printc(self, args):
+        v = self.pop_int()
+        if not 0 <= v <= 0x10FFFF: #проверяет есть ли v в диапазоне символов уникода
+            raise VMError(f'недопустимый код символа {v}')
+        self.write(chr(v))
+
+    def op_assert(self, args):
+        v = self.pop()
+        if v == 0:   #если veрхушка стэка это 0, вернет ошибку вот эту
+            raise VMError(f'ASSERT {args[0]}: тест не пройден')
+
 
     # ── ГЛАВА 6: корни ──────────────────────────────────────────────────
     def roots(self):
