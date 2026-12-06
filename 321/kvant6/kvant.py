@@ -346,17 +346,25 @@ class Heap:
         self.log = []                # история для графика: (номер_команды, used, событие)
 
     def alloc(self, n: int, vm, fill=0) -> HeapObject:
-        """Создать объект из n элементов (правила — глава 4, затем глава 6).
+        if not isinstance(n, int) or not 1 <= n <= 4096:    #проверить n (число от 1 до 4096
+            raise VMError(f'NEW: недопустимый размер {n}')
+        obj = HeapObject(n, fill)                           #создать объект
+        self.used += n + 1                                  #обновить used, это скоко занимает массив, было написано n+1
+        self.peak = max(self.peak, self.used)               #обновить peak, если used стал больше, он становится peak
+        self.allocated += 1                                 #обновить allocated, выделено еще одно, раз он вызван
+        self.objects.append(obj)                            #положить в self.objects
+        self.log.append((vm.steps, self.used, 'alloc'))     #записать событие в self.log
+        return obj                                          #сверху -> HeapObject: написано наверное вернуть надо
+
+    """Создать объект из n элементов (правила — глава 4, затем глава 6).
 
         vm передаётся, чтобы сборщик мог спросить у машины корни (vm.roots())
         и номер текущей команды (vm.steps) для графика.
         """
-        # TODO 4.3  Проверить n (число, 1…4096), создать HeapObject, обновить
-        #           used / peak / allocated, добавить в self.objects,
-        #           записать в self.log (vm.steps, self.used, 'alloc').
-        # TODO 6.3  Перед созданием: если не no_limit и used + (n+1) > capacity —
-        #           self.collect(vm); если места всё равно нет — VMError('OUT OF MEMORY').
-        raise NotImplementedError('Глава 4: Heap.alloc')
+
+    # TODO 6.3  Перед созданием: если не no_limit и used + (n+1) > capacity —
+    #           self.collect(vm); если места всё равно нет — VMError('OUT OF MEMORY').
+
 
     def collect(self, vm):
         """Сборка мусора «пометка и очистка» (mark & sweep). Глава 6."""
@@ -501,10 +509,13 @@ class VM:
 
 
     def pop_ref(self) -> HeapObject:
-        """Снять ССЫЛКУ на живой объект. Число — 'ожидалась ссылка';
-        освобождённый объект — 'обращение к освобождённому объекту'."""
-        # TODO 4.3
-        raise NotImplementedError('Глава 4: VM.pop_ref')
+        v = self.pop()                  #берем значение с стека
+        if not isinstance(v, HeapObject):   #если это не ссылка ошибку
+            raise VMError('ожидалась ссылка')
+        if not v.alive:                     #если не живая ссылка то другая ошибка
+            raise VMError('обращение к освобождённому объекту')
+        return v
+
 
     # ── ГЛАВА 3: главный цикл ───────────────────────────────────────────
     def step(self):
@@ -536,11 +547,8 @@ class VM:
     def op_halt(self, args):
         self.halted = True
 
-    # TODO 3.5  Напишите остальные обработчики. Имена: op_pop, op_dup, op_swap,
-    #   op_add, op_sub, op_mul, op_div, op_mod, op_neg, op_eq, op_lt, op_gt, op_not,
-    #   op_load, op_store, op_gload, op_gstore, op_jmp, op_jz, op_jnz,
-    #   op_print, op_printc, op_assert                                  (глава 3)
-    #   op_call, op_ret, op_new, op_getf, op_setf, op_len, op_meminfo, op_pix (глава 4)
+
+    #   TODO op_new, op_getf, op_setf, op_len, op_meminfo, op_pix (глава 4)
     #
 #args нужно написать потому что без него в 519 строке будет ошибка, что handler берет 1 аргумент, а дается 2, из за того что некоторым
 #хэндлерам некоторым нужен второй аргумент, его надо давать при каждом вызове, в подсказке так и было
@@ -665,7 +673,7 @@ class VM:
             raise VMError('слишком глубокая рекурсия: переполнение стека кадров')
         values = [self.pop() for _ in range(n)]         #снятие аргументов со стека
         values.reverse()                                #это надо потому что снимаются они сверху вниз, получается тот что попал на стек раньше в списке был бы последним
-        frame = Frame(ret=self.pc, base=len(self.stack))#в подсказке это было, это видимо создание кадра самого, куда возвращаться потом и дно 
+        frame = Frame(ret=self.pc, base=len(self.stack))#в подсказке это было, это видимо создание кадра самого, куда возвращаться потом и дно
         frame.locals[:n] = values                       #первые n элементов в frame.locals поменяются на добытые значения
         self.frames.append(frame)                       #кадр попадает в список кадров
         self.pc = addr                                  #указатель ставится в начало функции
@@ -680,8 +688,43 @@ class VM:
         self.pc = f.ret                 #указатель перемещается обратно где он был
         self.push(v)                    #результат кладется в стек
 
+    def op_new(self, args):
+        n = self.pop_int()
+        self.push(self.heap.alloc(n, self)) #выделяем память в хипе под массив
 
+    def op_getf(self, args):  #ref i становится ref[i]
+        i = self.pop_int()
+        ref = self.pop_ref()
+        if not 0 <= i < len(ref.items):
+            raise VMError(f'индекс {i} вне границ 0...{len(ref.items) - 1}')
+        self.push(ref.items[i])
 
+    def op_setf(self, args):        #ref i v становится ref[i] = v
+        v = self.pop()              #значение может быть и числом, и ссылкой
+        i = self.pop_int()
+        ref = self.pop_ref()
+        if not 0 <= i < len(ref.items):
+            raise VMError(f'индекс {i} вне границ 0...{len(ref.items) - 1}')
+        ref.items[i] = v
+
+    def op_len(self, args):
+        self.push(len(self.pop_ref().items)) #просто берем длину и помещаем
+
+    def op_meminfo(self, args):
+        k = args[0]
+        h = self.heap
+        values = [h.gc_count, h.used, h.peak, h.capacity]  #k = 0, 1, 2, 3
+        if k >= len(values):
+            raise VMError(f'MEMINFO: неизвестный номер {k}')
+        self.push(values[k])
+
+    def op_pix(self, args):
+        color = self.pop_int()
+        y = self.pop_int()
+        x = self.pop_int()
+        if not (0 <= x < 32 and 0 <= y < 32):
+            raise VMError(f'PIX: точка ({x}, {y}) вне экрана')
+        self.screen[y][x] = color
 
 
     # ── ГЛАВА 6: корни ──────────────────────────────────────────────────
