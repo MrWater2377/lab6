@@ -597,10 +597,16 @@ class VM:
         b = self.pop_int()
         self.push(wrap32(-b))
 
-    def op_eq(self, args): #какие-то правила для каких-то ссылок где-то выше?
-        b = self.pop_int()
-        a = self.pop_int()
-        self.push(wrap32(1 if a == b else 0))
+    def op_eq(self, args): #сюда как оказалось могут попасть ссылки и тогда все упадет
+        b = self.pop()
+        a = self.pop()
+        if isinstance(a, int) and isinstance(b, int): #пришлось проверять если это оба числа
+            eq = a == b
+        elif isinstance(a, int) or isinstance(b, int): #не оба числа
+            eq = False
+        else:
+            eq = a is b #оба ссылки
+        self.push(wrap32(1 if eq else 0))
 
     def op_lt(self, args):
         b = self.pop_int()
