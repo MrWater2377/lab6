@@ -28,6 +28,8 @@ import time
 import math
 from dataclasses import dataclass, field
 from hmac import digest
+import matplotlib
+import matplotlib.pyplot as plt
 
 # Чтобы русские буквы нормально печатались в консоли Windows.
 try:
@@ -371,16 +373,6 @@ class Heap:
         return obj                                          #сверху -> HeapObject: написано наверное вернуть надо
 
 
-
-
-    """Создать объект из n элементов (правила — глава 4, затем глава 6).
-
-        vm передаётся, чтобы сборщик мог спросить у машины корни (vm.roots())
-        и номер текущей команды (vm.steps) для графика.
-        """
-
-    # TODO 6.3  Перед созданием: если не no_limit и used + (n+1) > capacity —
-    #           self.collect(vm); если места всё равно нет — VMError('OUT OF MEMORY').
 
 
     def collect(self, vm):          #помечает и собирает мусор
@@ -813,10 +805,24 @@ def save_png(screen, path, scale=10):
 
 
 def plot_heap(log, capacity, path):
-    """График занятости кучи (глава 6). По горизонтали — номер команды, по вертикали — used."""
-    # TODO 6.4  matplotlib: точки из log, линия ёмкости (axhline), моменты сборок.
-    print('(график кучи ещё не написан — глава 6)')
+    matplotlib.use('Agg') #без окна
 
+    steps = [e[0] for e in log]  #номера команд по X
+    used = [e[1] for e in log]   #занято слотов по Y
+
+    fig, ax = plt.subplots(figsize=(10, 4))
+    ax.plot(steps, used, linewidth=1, label='занято')
+    ax.axhline(capacity, color='red', linestyle='--', label=f'ёмкость ({capacity})')
+    gc = [e for e in log if e[2] == 'gc_before']  #начало сборки
+    ax.scatter([e[0] for e in gc], [e[1] for e in gc], color='orange', s=14, zorder=3, label='начало сборки')
+    ax.set_xlabel('номер команды')
+    ax.set_ylabel('занято слотов')
+    ax.set_title('Занятость кучи')
+    ax.legend()
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+    print(f'График кучи сохранён: {path}')
 
 BENCH_EXPECTED = 'БЕНЧМАРК: КОЛЛАЦ, N = 5000\nЛУЧШЕЕ n = 3711, ДЛИНА = 237\nСУММА ДЛИН = 387940\n'
 
