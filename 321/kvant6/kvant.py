@@ -25,6 +25,7 @@ import hashlib
 import os
 import sys
 import time
+import math
 from dataclasses import dataclass, field
 from hmac import digest
 
@@ -310,10 +311,16 @@ def java_mod(a: int, b: int) -> int:
 #
 # Пока команды нет в словаре, машина честно останавливается на ней
 # с ошибкой «неизвестная команда 0x40».
+def x1(a,b):
+    return wrap32(math.gcd(a, b))
 
-HIDDEN = {}
+def x2(a,b):
+    return wrap32(a|b)
 
+def x3(a,b):
+    return wrap32(a<<(b % 32))
 
+HIDDEN = {'X1': x1, 'X2': x2, 'X3': x3}
 # ════════════════════════════════════════════════════════════════════════
 #  ГЛАВЫ 4 и 6.  Куча и сборщик мусора
 # ════════════════════════════════════════════════════════════════════════
@@ -548,7 +555,7 @@ class VM:
         self.halted = True
 
 
-    #   TODO op_new, op_getf, op_setf, op_len, op_meminfo, op_pix (глава 4)
+
     #
 #args нужно написать потому что без него в 519 строке будет ошибка, что handler берет 1 аргумент, а дается 2, из за того что некоторым
 #хэндлерам некоторым нужен второй аргумент, его надо давать при каждом вызове, в подсказке так и было
