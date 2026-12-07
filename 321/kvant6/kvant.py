@@ -353,8 +353,15 @@ class Heap:
         self.log = []                # история для графика: (номер_команды, used, событие)
 
     def alloc(self, n: int, vm, fill=0) -> HeapObject:
-        if not isinstance(n, int) or not 1 <= n <= 4096:    #проверить n (число от 1 до 4096
+        if not isinstance(n, int) or not 1 <= n <= 4096:    #проверить n число от 1 до 4096 должно быть
             raise VMError(f'NEW: недопустимый размер {n}')
+
+        if (not self.no_limit) and (self.used + (n + 1) > self.capacity): #воткнута проверка на количество места
+            self.collect(vm) #попытка освободить память если ее не хватает
+            if self.used + (n + 1) > self.capacity: #если не помогло, все
+                raise VMError('OUT OF MEMORY')
+
+
         obj = HeapObject(n, fill)                           #создать объект
         self.used += n + 1                                  #обновить used, это скоко занимает массив, было написано n+1
         self.peak = max(self.peak, self.used)               #обновить peak, если used стал больше, он становится peak
@@ -362,6 +369,9 @@ class Heap:
         self.objects.append(obj)                            #положить в self.objects
         self.log.append((vm.steps, self.used, 'alloc'))     #записать событие в self.log
         return obj                                          #сверху -> HeapObject: написано наверное вернуть надо
+
+
+
 
     """Создать объект из n элементов (правила — глава 4, затем глава 6).
 
@@ -373,15 +383,35 @@ class Heap:
     #           self.collect(vm); если места всё равно нет — VMError('OUT OF MEMORY').
 
 
-    def collect(self, vm):
-        """Сборка мусора «пометка и очистка» (mark & sweep). Глава 6."""
-        # TODO 6.2  1) gc_count += 1, запись в log (vm.steps, used, 'gc_before')
-        #           2) пометка: обойти всё достижимое из vm.roots()
-        #              (без рекурсии Python — используйте список-«очередь дел»)
-        #           3) очистка: непомеченные -> alive = False, вернуть их слоты,
-        #              помеченным снять пометку
-        #           4) запись в log (vm.steps, used, 'gc_after')
-        raise NotImplementedError('Глава 6: Heap.collect')
+    def collect(self, vm):          #помечает и собирает мусор
+        self.gc_count += 1          #счетчик сборок
+        self.log.append((vm.steps, self.used, 'gc_before')) #запись для графкиа
+
+        #пометка
+        todo = [v for v in vm.roots() if isinstance(v, HeapObject)] #берем корни, но только те что ссылки
+        while todo:     #пока список не пустой обходим его
+            obj = todo.pop() #берем объект
+            if obj.marked:   #если он уже помечен его пропускаем иначе могут начаться кольца
+                continue
+            obj.marked = True
+            todo.extend(v for v in obj.items if isinstance(v, HeapObject)) #в список добавляем все ссылки из того что в нем уже находится
+
+        # очистка
+        alive = [] #сюда собираются все кто пережил чистки
+        for obj in self.objects: #смотрим все что в куче
+            if obj.marked: #если меченый, добавляем к выжившим и снимаем метку
+                obj.marked = False
+                alive.append(obj)
+            else: #если не меченый освобождаем его, возвращаем занятое место, засчитываем его к освобожденным
+                obj.alive = False
+                self.used -= len(obj.items) + 1
+                self.freed += 1
+        self.objects = alive #в кучу помещаются обратно только выжившие
+        self.log.append((vm.steps, self.used, 'gc_after')) #дляграфика
+
+
+
+
 
 
 # ════════════════════════════════════════════════════════════════════════
@@ -742,10 +772,11 @@ class VM:
 
     # ── ГЛАВА 6: корни ──────────────────────────────────────────────────
     def roots(self):
-        """Все значения, с которых сборщик начинает обход:
-        стек операндов, локальные ВСЕХ кадров, глобальные."""
-        # TODO 6.1  Удобно сделать генератором:  yield from self.stack  и т. д.
-        raise NotImplementedError('Глава 6: VM.roots')
+        yield from self.stack #корень это все что на стеке
+        for frame in self.frames: #все локальные переменные всех кадров
+            yield from frame.locals
+        yield from self.globals #и все глобальные переменные
+
 
 
 def _short(v):
